@@ -2,11 +2,7 @@ import os
 import json
 import math
 from telegram import Update
-from telegram.ext import (
-    ApplicationBuilder,
-    CommandHandler,
-    ContextTypes,
-)
+from telegram.ext import Application, CommandHandler, ContextTypes
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 AUTHORIZED_USER_ID = 453543682
@@ -50,7 +46,7 @@ async def tomorrow(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     daily = max(1, math.ceil(len(projects) / 10))
     start_index = schedule.get("day_index", 0)
-    planned = projects[start_index : start_index + daily]
+    planned = projects[start_index:start_index + daily]
 
     if not planned:
         schedule["day_index"] = 0
@@ -77,7 +73,7 @@ async def done(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 def main():
-    app = ApplicationBuilder().token(BOT_TOKEN).build()
+    app = Application.builder().token(BOT_TOKEN).build()
 
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("tomorrow", tomorrow))
