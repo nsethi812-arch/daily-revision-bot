@@ -1,80 +1,90 @@
+import os
 import json
 import math
-from telegram.ext import Updater, CommandHandler
+from telegram import Update
+from telegram.ext import (
+    ApplicationBuilder,
+    CommandHandler,
+    ContextTypes,
+)
 
-BOT_TOKEN = "8213068492:AAGCjtoGhKE024JswVQlIUKTVcgPkAMYi3Y"
+BOT_TOKEN = os.environ.get("BOT_TOKEN")
+AUTHORIZED_USER_ID = 453543682
+
 PROJECT_FILE = "projects.json"
 SCHEDULE_FILE = "schedule.json"
+
 
 def load_json(path):
     with open(path, "r", encoding="utf-8") as f:
         return json.load(f)
 
+
 def save_json(path, data):
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
 
-def get_active_projects():
-    return load_json(PROJECT_FILE)["activated_projects"]
 
-def get_daily_quiz_count():
-    n = len(get_active_projects())
-    return max(1, math.ceil(n / 10))
+def is_authorized(update: Update):
+    return update.effective_user.id == AUTHORIZED_USER_ID
 
-def build_queue():
-    projects = get_active_projects()
-    schedule = load_json(SCHEDULE_FILE)
-    schedule["queue"] = projects.copy()
-    schedule["day_index"] = 0
-    save_json(SCHEDULE_FILE, schedule)
 
-def plan_tomorrow():
-    schedule = load_json(SCHEDULE_FILE)
-    queue = schedule["queue"]
-    idx = schedule["day_index"]
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_authorized(update):
+        return
 
-    daily = get_daily_quiz_count()
-    planned = queue[idx:idx + daily]
-
-    return planned
-
-def advance_day():
-    schedule = load_json(SCHEDULE_FILE)
-    schedule["day_index"] += get_daily_quiz_count()
-    save_json(SCHEDULE_FILE, schedule)
-
-def start(update, context):
-    build_queue()
-    update.message.reply_text(
-        "📅 Scheduling engine initialized.\n\n"
-        f"Active projects: {len(get_active_projects())}\n"
-        f"Daily quizzes: {get_daily_quiz_count()}"
+    projects = load_json(PROJECT_FILE)
+    await update.message.reply_text(
+        f"🤖 DAILY REVISION BOT\n\n"
+        f"✅ Active projects: {len(projects['activated_projects'])}\n"
+        f"❌ Deactivated projects: {len(projects['deactivated_projects'])}"
     )
 
-def tomorrow(update, context):
-    planned = plan_tomorrow()
+
+async def tomorrow(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_authorized(update):
+        return
+
+    schedule = load_json(SCHEDULE_FILE)
+    projects = load_json(PROJECT_FILE)["activated_projects"]
+
+    daily = max(1, math.ceil(len(projects) / 10))
+    start_index = schedule.get("day_index", 0)
+    planned = projects[start_index : start_index + daily]
+
     if not planned:
-        update.message.reply_text("No projects left. Rebuilding cycle.")
-        build_queue()
-        planned = plan_tomorrow()
+        schedule["day_index"] = 0
+        save_json(SCHEDULE_FILE, schedule)
+        planned = projects[:daily]
 
-    msg = "📌 Tomorrow's Planned Quizzes:\n\n" + "\n".join(planned)
-    update.message.reply_text(msg)
+    await update.message.reply_text(
+        "📌 Tomorrow's quizzes:\n\n" + "\n".join(planned)
+    )
 
-def confirm_day(update, context):
-    advance_day()
-    update.message.reply_text("✅ Day completed. Schedule advanced.")
+
+async def done(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_authorized(update):
+        return
+
+    schedule = load_json(SCHEDULE_FILE)
+    projects = load_json(PROJECT_FILE)["activated_projects"]
+    daily = max(1, math.ceil(len(projects) / 10))
+
+    schedule["day_index"] = schedule.get("day_index", 0) + daily
+    save_json(SCHEDULE_FILE, schedule)
+
+    await update.message.reply_text("✅ Day marked as completed.")
+
 
 def main():
-    updater = Updater(BOT_TOKEN, use_context=True)
-    dp = updater.dispatcher
+    app = ApplicationBuilder().token(BOT_TOKEN).build()
 
-    dp.add_handler(CommandHandler("start", start))
-    dp.add_handler(CommandHandler("tomorrow", tomorrow))
-    dp.add_handler(CommandHandler("done", confirm_day))
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("tomorrow", tomorrow))
+    app.add_handler(CommandHandler("done", done))
 
-    updater.start_polling()
-    updater.idle()
+    app.run_polling()
+
 
 if __name__ == "__main__":
     main()
